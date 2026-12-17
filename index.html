@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Key Crash</title><style>
+body{margin:0;background:#17212f;color:white;font:18px system-ui;display:grid;place-items:center;min-height:100vh}
+form{text-align:center}input,button{font:inherit;padding:.65em;border-radius:8px;border:0;margin:.25em}
+canvas{width:min(100vw,1100px);height:min(75vh,700px);background:#17212f;outline:none}
+</style></head><body>
+<form><h1>Key Crash</h1><label>Пароль <input type="password" required autocomplete="current-password"></label>
+<button>Играть</button><p role="status"></p></form>
+<canvas id="unity-canvas" hidden tabindex="0"></canvas>
+<script>
+const form=document.querySelector('form'), status=document.querySelector('[role=status]'), canvas=document.querySelector('canvas');
+const salt=Uint8Array.from(atob('PX7qiTaWuMdMNKj9toHcPw=='), c=>c.charCodeAt(0));
+form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=form.querySelector('button'); button.disabled=true; status.textContent='Загрузка…';
+  try {
+    const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(form.querySelector('input').value),'PBKDF2',false,['deriveKey']);
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:210000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['decrypt']);
+    const decrypt=async name=>{
+      const response=await fetch(name+'.bin');
+      if(!response.ok) throw new Error('Ошибка загрузки');
+      const bytes=new Uint8Array(await response.arrayBuffer());
+      return crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
+    };
+    const files={};
+    await Promise.all(['loader','framework','data','wasm'].map(async name=>{
+      files[name]=URL.createObjectURL(new Blob([await decrypt(name)],{type:name==='wasm'?'application/wasm':name==='loader'||name==='framework'?'text/javascript':'application/octet-stream'}));
+    }));
+    const script=document.createElement('script'); script.src=files.loader;
+    script.onload=async()=>{
+      try {
+        canvas.hidden=false; form.hidden=true; form.style.display='none';
+        await createUnityInstance(canvas,{dataUrl:files.data,frameworkUrl:files.framework,codeUrl:files.wasm,streamingAssetsUrl:'StreamingAssets',fullscreenElementID:'unity-canvas',companyName:'Key Crash',productName:'Key Crash',productVersion:'1.0'});
+        canvas.focus();
+      } catch(error){form.style.display='block';form.hidden=false;canvas.hidden=true;status.textContent=String(error);button.disabled=false;}
+    };
+    script.onerror=()=>{status.textContent='Ошибка запуска';button.disabled=false;};
+    document.body.append(script);
+  } catch(error){status.textContent='Неверный пароль или ошибка загрузки';button.disabled=false;}
+});
+</script></body></html>
